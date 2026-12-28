@@ -1,0 +1,230 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createApp } from "./app.js";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+async function api(t, env = {}, request) {
+  const app = createApp({ DB_PATH: ":memory:", ...env }, request);
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(async () => {
+    if (server.listening) await new Promise((done) => server.close(done));
+    app.locals.db.close();
+  });
+  return async (method, path = "", body, token, status = 200) => {
+    const r = await fetch(
+      "http://127.0.0.1:" + server.address().port + "/api/brief" + path,
+      {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: "Bearer " + token } : {}),
+        },
+        body: JSON.stringify(body),
+      },
+    );
+    const data = await r.text();
+    assert.equal(r.status, status, data);
+    return data && r.headers.get("content-type").includes("json")
+      ? JSON.parse(data)
+      : data;
+  };
+}
+const scenarios = [
+  [
+    "Build a dashboard like Zerodha with a watchlist. Make it modern and deliver it ASAP.",
+    "watchlist",
+  ],
+  ["Create a website for teachers by Friday.", "website"],
+  ["I need an Android app for students.", "Android"],
+  ["Build a simple online store. Budget INR 20000.", "store"],
+  ["Design a booking portal for patients.", "booking"],
+  ["Implement a REST API for invoices.", "invoices"],
+  ["Develop an iOS app for runners.", "runners"],
+  ["Add a CSV export to the admin dashboard.", "CSV"],
+  ["Create a chatbot for customers within 2 weeks.", "chatbot"],
+  [
+    "Build a multilingual portfolio website with a contact form.",
+    "contact form",
+  ],
+];
+for (const [message, expected] of scenarios)
+  test(message, async (t) => {
+    const call = await api(t);
+    const { brief, provider } = await call("POST", "", { message }, null, 201);
+    assert.equal(provider, "local");
+    assert.ok(brief.deliverables.some((i) => i.text.includes(expected)));
+    assert.ok(brief.confirmed.every((i) => message.includes(i.quote)));
+    assert.ok(brief.questions.length);
+    if (expected === "watchlist") {
+      assert.equal(brief.deliverables.length, 1);
+      assert.deepEqual(
+        brief.unclear.map((i) => i.text),
+        ["like Zerodha", "modern", "ASAP"],
+      );
+      assert.ok(brief.missing.includes("Trading mode"));
+    }
+  });
+test("edit, resolve conflicting deadline, approve, export and erase", async (t) => {
+  const call = await api(t);
+  const { token, brief } = await call(
+    "POST",
+    "",
+    { message: "Build a web store. Deadline Friday." },
+    null,
+    201,
+  );
+  await call("GET", "", undefined, null, 401);
+  await call("GET", "", undefined, "a".repeat(64), 404);
+  await call("GET", "/export", undefined, token, 409);
+  brief.title = "Client store";
+  brief.deliverables[0].done = true;
+  await call("PATCH", "", { version: 1, brief }, token);
+  await call("PATCH", "", { version: 1, brief }, token, 409);
+  brief.confirmed[0].quote = "fabricated";
+  await call("PATCH", "", { version: 2, brief }, token, 422);
+  const s = await call(
+    "POST",
+    "/replies",
+    { version: 2, message: "Deadline Monday." },
+    token,
+  );
+  assert.equal(s.pending.conflicts.length, 1);
+  assert.equal(s.messages.length, 1);
+  await call(
+    "POST",
+    "/approve",
+    { version: 3, acknowledgeOpenItems: true },
+    token,
+    409,
+  );
+  await call("POST", "/review", { version: 3, decision: "accept" }, token, 409);
+  const revised = s.pending.brief;
+  revised.confirmed = revised.confirmed.filter(
+    (i) => !i.text.includes("Friday"),
+  );
+  await call(
+    "POST",
+    "/review",
+    { version: 3, decision: "resolve", brief: revised },
+    token,
+  );
+  await call("POST", "/approve", { version: 4 }, token, 409);
+  await call(
+    "POST",
+    "/approve",
+    { version: 4, acknowledgeOpenItems: true },
+    token,
+  );
+  const output = await call("GET", "/export", undefined, token);
+  assert.match(output, /Client store/);
+  assert.match(output, /Monday/);
+  assert.doesNotMatch(output, /Friday/);
+  assert.match(output, /\[x\]/);
+  await call("PATCH", "", { version: 5, brief: revised }, token, 409);
+  await call("DELETE", "", undefined, token, 204);
+  await call("GET", "", undefined, token, 404);
+});
+test("accept an answer, discard a later suggestion", async (t) => {
+  const call = await api(t);
+  const { token } = await call(
+    "POST",
+    "",
+    { message: "Build a website ASAP." },
+    null,
+    201,
+  );
+  await call("POST", "/replies", { version: 1, message: "By Friday." }, token);
+  const s = await call(
+    "POST",
+    "/review",
+    { version: 2, decision: "accept" },
+    token,
+  );
+  assert.equal(s.brief.unclear.length, 0);
+  assert.ok(!s.brief.missing.includes("Deadline"));
+  await call("POST", "/replies", { version: 3, message: "Add a blog." }, token);
+  const after = await call(
+    "POST",
+    "/review",
+    { version: 4, decision: "discard" },
+    token,
+  );
+  assert.deepEqual(s.brief, after.brief);
+});
+test("reject malformed inputs", async (t) => {
+  const call = await api(t);
+  for (const message of ["", null, 12, "a".repeat(6001), "!!!"])
+    await call("POST", "", { message }, null, 400);
+});
+test("persist across independent connections", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "briefready-"));
+  const env = { DB_PATH: join(dir, "test.sqlite") };
+  try {
+    const a = await api(t, env);
+    const { token } = await a(
+      "POST",
+      "",
+      { message: "Build a website." },
+      null,
+      201,
+    );
+    const b = await api(t, env);
+    assert.equal((await b("GET", "", undefined, token)).version, 1);
+  } finally {
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+  }
+});
+test("Adaption transport, bad quotes, invalid JSON, outage and timeout", async (t) => {
+  const message = "Build a website";
+  const payload = {
+    brief: {
+      title: "Web",
+      confirmed: [{ text: "Website", quote: message }],
+      unclear: [],
+      missing: [],
+      questions: [],
+      deliverables: [{ text: "Website", done: false }],
+    },
+    conflicts: [],
+  };
+  let content = JSON.stringify(payload);
+  const call = await api(
+    t,
+    {
+      AI_PROVIDER: "adaption",
+      ADAPTION_API_KEY: "fake",
+      ADAPTION_MODEL: "test",
+    },
+    async (url, opts) => {
+      assert.equal(opts.headers.Authorization, "Bearer fake");
+      assert.equal(JSON.parse(opts.body).model, "test");
+      if (content === "timeout")
+        throw new DOMException("timeout", "TimeoutError");
+      if (content === "offline")
+        return new Response("private error", { status: 503 });
+      return Response.json({ choices: [{ message: { content } }] });
+    },
+  );
+  const { token, provider } = await call("POST", "", { message }, null, 201);
+  assert.equal(provider, "adaption");
+  for (content of [
+    content.replace(message, "fake evidence"),
+    "bad json",
+    "offline",
+    "timeout",
+  ]) {
+    const err = await call(
+      "POST",
+      "/replies",
+      { message: "Include search", version: 1 },
+      token,
+      content === "timeout" ? 504 : 502,
+    );
+    assert.doesNotMatch(JSON.stringify(err), /private error|fake/);
+  }
+  assert.equal((await call("GET", "", undefined, token)).version, 1);
+});
