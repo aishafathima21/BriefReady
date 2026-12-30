@@ -165,9 +165,14 @@ function taskWords(text) {
         w
           .replace(/^practise$/, "practice")
           .replace(
-            /^(upload|download|display|track|send|export|import|show|allow|support)s$/,
+            /^(upload|download|display|track|export|import|filter|book|link|list|print|select|request|process|record|design|support)(?:s|ed)$/,
             "$1",
           )
+          .replace(/^(schedule|manage)(?:s|d)$/, "$1")
+          .replace(/^(send|show|submit|allow)s$/, "$1")
+          .replace(/^shown$/, "show")
+          .replace(/^sent$/, "send")
+          .replace(/^submitted$/, "submit")
           .replace(/(\w{4,})ing$/, "$1"),
       ),
   );

@@ -243,6 +243,24 @@ test("match a CSV upload task to an instructor who uploads the data", () => {
     [-1],
   );
 });
+test("link active tasks to unique passive descriptions without guessing", () => {
+  const b = {
+    ...brief,
+    confirmed: [
+      "Watchlist displayed beside a price chart (reference explained)",
+      "Appointments booked online",
+      "No statements exported",
+    ].map(fact),
+    deliverables: [
+      "Display a watchlist beside a price chart",
+      "Book appointments online",
+      "Export statements",
+    ].map(task),
+  };
+  assert.deepEqual(workspace(b).links, [0, 1, -1]);
+  const competing = [...b.confirmed, fact("Watchlist displayed beside a daily price chart")];
+  assert.equal(workspace({ ...b, confirmed: competing }).links[0], -1);
+});
 test("refuse competing or negative evidence", () => {
   const b = {
     ...brief,

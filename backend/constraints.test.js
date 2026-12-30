@@ -32,6 +32,29 @@ const analyze = analyzer(
     }),
   }),
 );
+test("urgency is not a task and a real feature with timing survives", async () => {
+  for (const timing of ["ASAP", "Delivery: as soon as possible", "Urgently"]) {
+    const feature = "Build a booking form ASAP";
+    const items = [feature, timing];
+    const generated = {
+      title: "Bookings",
+      confirmed: items.map((text) => ({ text, quote: text })),
+      deliverables: items.map((text) => ({ text, done: false })),
+      unclear: [], questions: [], missing: [],
+    };
+    const run = analyzer(
+      { AI_PROVIDER: "adaption", ADAPTION_API_KEY: "test", ADAPTION_MODEL: "test" },
+      async () => Response.json({ choices: [{ message: {
+        content: JSON.stringify({ brief: generated, conflicts: [] }),
+      } }] }),
+    );
+    const { brief } = await run({ messages: [items.join(". ")] });
+    assert.deepEqual(brief.deliverables, [generated.deliverables[0]]);
+    assert.deepEqual(brief.confirmed, [generated.confirmed[0]]);
+    assert.deepEqual(brief.unclear, [generated.confirmed[1]]);
+  }
+});
+
 test("recover quoted middle sentences and keep unrelated gaps", async () => {
   const { brief } = await analyze({
     messages: [

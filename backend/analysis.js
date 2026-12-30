@@ -560,6 +560,23 @@ function reconcileConstraints(brief, messages) {
   brief.questions = brief.questions.filter((q) => !resolved(q.text));
 }
 
+// A timing preference alone never specifies work. Anchor the whole phrase
+// so "Build a booking form ASAP" still describes a real feature.
+const urgencyOnly =
+  /^(?:(?:i|we) need (?:it|this) |(?:delivery|deliver|complete|finish|launch|deadline|timeline|priority)(?: is| by)?[: -]+)?(?:asap|as soon as possible|quickly|urgently|urgent|immediately|soon|as quickly as possible)[.! ]*$/i;
+
+function separateTiming(brief, current) {
+  const dated = brief.confirmed.some((f) => deadline.test(f.text));
+  brief.confirmed = brief.confirmed.filter((fact) => {
+    if (!urgencyOnly.test(fact.text)) return true;
+    if (current?.confirmed.some((f) => f.text === fact.text)) return true;
+    if (!dated && brief.unclear.length < 60 &&
+        !brief.unclear.some((f) => urgencyOnly.test(f.text) || f.quote === fact.quote))
+      brief.unclear.push(fact);
+    return false;
+  });
+}
+
 // A model may merge the original requirement into a longer summary while
 // keeping its task. Preserve that task's reviewed source and completion state.
 function reconcileTasks(brief, current, reply) {
@@ -699,7 +716,7 @@ export function analyzer(
         const label = task.text.trim().toLowerCase();
         if (seen.has(label)) return false;
         seen.add(label);
-        return tradingScope(task.text) !== "restricted";
+        return !urgencyOnly.test(label) && tradingScope(task.text) !== "restricted";
       });
       brief.confirmed = brief.confirmed.filter(
         (f, i, items) =>
@@ -739,6 +756,7 @@ export function analyzer(
     }
     if (AI_PROVIDER === "adaption" && !conflicts.length) {
       reconcileConstraints(brief, data.messages);
+      separateTiming(brief, data.current);
       reconcileTasks(brief, data.current, data.messages.at(-1));
       if (!supported(brief, data.messages)) throw Error("Unsupported evidence");
     }
