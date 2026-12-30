@@ -33,6 +33,28 @@ async function api(t, env = {}, request) {
       : data;
   };
 }
+test("the shared AI quota blocks excess calls and never echoes a provider secret", async (t) => {
+  let requests = 0;
+  const call = await api(
+    t,
+    {
+      AI_PROVIDER: "adaption",
+      ADAPTION_MODEL: "test",
+      ADAPTION_API_KEY: "private-test-value",
+      AI_DAILY_LIMIT: "1",
+    },
+    async () => {
+      requests++;
+      throw Error("private-test-value");
+    },
+  );
+  const body = { message: "Build a website" };
+  const failed = await call("POST", "", body, null, 502);
+  assert.doesNotMatch(failed.error, /private-test-value/);
+  const blocked = await call("POST", "", body, null, 429);
+  assert.match(blocked.error, /Daily AI limit/);
+  assert.equal(requests, 1);
+});
 const scenarios = [
   [
     "Build a dashboard like Zerodha with a watchlist. Make it modern and deliver it ASAP.",
@@ -155,6 +177,59 @@ test("accept an answer, discard a later suggestion", async (t) => {
   );
   assert.deepEqual(s.brief, after.brief);
 });
+test("apply the college website clarification unchanged through approval and export", async (t) => {
+  const call = await api(t);
+  const message = "Build a modern website quickly";
+  const reply =
+    "Our budget is ₹30,000. The deadline is 15 January 2027. The website is for college students. We prefer a minimalist blue-and-white design.";
+  const start = await call("POST", "", { message }, null, 201);
+  const { token } = start;
+  const staged = await call(
+    "POST",
+    "/replies",
+    { version: start.version, message: reply },
+    token,
+  );
+  assert.deepEqual(staged.brief, start.brief);
+  const { brief: b, conflicts } = staged.pending;
+  assert.deepEqual(conflicts, []);
+  assert.deepEqual(b.deliverables, [{ text: "Build a website", done: false }]);
+  assert.deepEqual(
+    b.confirmed.map((f) => f.text),
+    ["Build a website", ...reply.slice(0, -1).split(". ")],
+  );
+  assert.deepEqual(b.unclear, []);
+  assert.deepEqual(b.missing, [
+    "Required pages and features",
+    "Delivery time and time zone",
+  ]);
+  assert.equal(b.questions.length, 2);
+  assert.match(b.questions[0].text, /pages and features/);
+  assert.match(b.questions[1].text, /time and time zone/);
+  assert.equal(b.title, "Website for college students");
+  const accepted = await call(
+    "POST",
+    "/review",
+    { version: staged.version, decision: "accept" },
+    token,
+  );
+  assert.deepEqual(accepted.brief, b);
+  await call(
+    "POST",
+    "/approve",
+    { version: accepted.version, acknowledgeOpenItems: true },
+    token,
+  );
+  const exported = await call("GET", "/export", undefined, token);
+  assert.match(exported, /₹30,000/);
+  assert.match(exported, /15 January 2027/);
+  assert.match(exported, /Deliverables\n\[ \] Build a website\n\nMissing/);
+  assert.doesNotMatch(
+    exported,
+    /modern|quickly|Unclear|Who will use|budget range/i,
+  );
+});
+
 test("reject malformed inputs", async (t) => {
   const call = await api(t);
   for (const message of ["", null, 12, "a".repeat(6001), "!!!"])
@@ -178,6 +253,75 @@ test("persist across independent connections", async (t) => {
     t.after(() => rmSync(dir, { recursive: true, force: true }));
   }
 });
+test("AI cannot replace restricted scope or promote disputed tasks before review", async (t) => {
+  const previous = "Practice trades only";
+  const incoming = "Allow real orders too";
+  const product = "Build a dashboard";
+  const fact = (text) => ({ text, quote: text });
+  const task = (text) => ({ text, done: false });
+  const call = await api(
+    t,
+    {
+      AI_PROVIDER: "adaption",
+      ADAPTION_API_KEY: "test",
+      ADAPTION_MODEL: "qwen4-35b-a3b",
+    },
+    async (_, opts) => {
+      const request = JSON.parse(opts.body);
+      assert.equal(request.reasoning_effort, "none");
+      const reply = JSON.parse(request.messages[1].content).current;
+      const result = {
+        brief: {
+          title: "Dashboard",
+          confirmed: [fact(product), fact(reply ? incoming : previous)],
+          unclear: [],
+          missing: [],
+          questions: [],
+          deliverables: reply
+            ? [task(product), task(incoming)]
+            : [task(product), task("Support practice trades only")],
+        },
+        conflicts: [],
+      };
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify(result) } }],
+      });
+    },
+  );
+  const initial = await call(
+    "POST",
+    "",
+    { message: product + ". " + previous },
+    null,
+    201,
+  );
+  const { token } = initial;
+  assert.deepEqual(initial.brief.deliverables, [task(product)]);
+  const next = await call(
+    "POST",
+    "/replies",
+    { version: initial.version, message: incoming },
+    token,
+  );
+  assert.equal(next.pending.conflicts.length, 1);
+  assert.deepEqual(next.pending.brief.deliverables, initial.brief.deliverables);
+  assert.ok(next.pending.brief.confirmed.some((f) => f.text === previous));
+  await call(
+    "POST",
+    "/review",
+    { version: next.version, decision: "accept" },
+    token,
+    409,
+  );
+  const saved = await call(
+    "POST",
+    "/review",
+    { version: next.version, decision: "discard" },
+    token,
+  );
+  assert.deepEqual(saved.brief, initial.brief);
+});
+
 test("Adaption transport, bad quotes, invalid JSON, outage and timeout", async (t) => {
   const message = "Build a website";
   const payload = {
@@ -202,6 +346,9 @@ test("Adaption transport, bad quotes, invalid JSON, outage and timeout", async (
     async (url, opts) => {
       assert.equal(opts.headers.Authorization, "Bearer fake");
       assert.equal(JSON.parse(opts.body).model, "test");
+      assert.deepEqual(JSON.parse(opts.body).response_format, {
+        type: "json_object",
+      });
       if (content === "timeout")
         throw new DOMException("timeout", "TimeoutError");
       if (content === "offline")

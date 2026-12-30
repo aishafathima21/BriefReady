@@ -12,9 +12,17 @@ GET http://127.0.0.1:4000/health returns the configured provider. No key is need
 
 ## Live AI
 
+On the configured Windows demo machine, run `./Start-BriefReadyLive.ps1` in PowerShell from the repository root with Node 24 installed and dependencies installed in both folders. The launcher uses the current Windows user's encrypted credential in `%LOCALAPPDATA%\.briefready\round2-adaption.dpapi` and passes the decrypted key to the API process only. Keep that file private. It cannot be transferred to another account. Live records use a separate local `live.sqlite` in the same directory.
+
+Open http://127.0.0.1:5177/ for the live UI. The API listens at http://127.0.0.1:4004/health. Use the printed process IDs to stop the two demo processes after the session. The launcher defaults to `qwen4-35b-a3b`. A healthy endpoint reports configuration only. Verify a new fictional request and reply before presenting. Each live analysis uses Adaption credits. Do not expose these local servers to the internet.
+
+Live answers vary. Check task links and quotes before approval. When conflicts are flagged, the proposed checklist retains the prior tasks for manual review. Add any agreed new work after resolving or discard and clarify. The local analyser remains separate, with no fallback from failed AI calls.
+
 Copy .env.example to .env, set AI_PROVIDER=adaption, enter ADAPTION_API_KEY and set ADAPTION_MODEL to a model ID available to your account. Restart the server. Use a fictional client request first. See [Adaption chat completions](https://docs.adaptionlabs.ai/api/resources/chat/subresources/completions/methods/create). Never put keys in frontend code. Adaption receives the full accepted message history, latest input and current brief. Get permission and redact confidential data first.
 
 Local mode uses English keyword rules. It can miss contradictions, misclassify vague language and leave both sides of a change in a proposed brief. The AI mode also needs human review. Validation checks structure and exact quote occurrence, not semantic accuracy. Provider failures leave the draft unchanged. No automatic fallback or Gemini integration.
+
+When reviewing a reply, local mode uses concrete details to retire generated questions and the corresponding vague terms. A date without an exact delivery time and time zone can leave a timing question. An audience without specific features can leave a scope question. Only explicit requests for work or an identifiable product should become tasks. Check the proposed brief against its quotes before accepting it. Existing approved records stay locked.
 
 ## React integration
 

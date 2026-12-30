@@ -49,11 +49,20 @@ function exportText({ brief: b }) {
 
 export function createApp(env = process.env, request = fetch) {
   const analyze = analyzer(env, request);
+  const dailyLimit =
+    env.AI_PROVIDER === "adaption" && env.AI_DAILY_LIMIT !== undefined
+      ? z.coerce.number().int().positive().parse(env.AI_DAILY_LIMIT)
+      : null;
   const db = new DatabaseSync(env.DB_PATH || "briefready.sqlite");
   db.exec(
     "PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS briefs (id TEXT PRIMARY KEY, version INTEGER, body TEXT)",
   );
   const app = express();
+  // Reserve a call atomically before contacting the paid provider, including retries.
+  if (dailyLimit)
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS ai_usage (day TEXT PRIMARY KEY, calls INTEGER NOT NULL)",
+    );
   app.locals.db = db;
   const origins = (
     env.FRONTEND_ORIGINS || "http://localhost:5173,http://127.0.0.1:5173"
@@ -80,6 +89,15 @@ export function createApp(env = process.env, request = fetch) {
   const expensive = limit(20);
   const path = "/api/brief";
   async function generate(data) {
+    if (dailyLimit) {
+      const usage = db
+        .prepare(
+          "INSERT INTO ai_usage VALUES (date('now'),1) ON CONFLICT(day) DO UPDATE SET calls=calls+1 WHERE calls < ?",
+        )
+        .run(dailyLimit);
+      if (!usage.changes)
+        fail(429, "Daily AI limit reached. Try again after 00:00 UTC.");
+    }
     try {
       return await analyze(data);
     } catch (err) {
@@ -222,12 +240,10 @@ export function createApp(env = process.env, request = fetch) {
   app.use((_req, res) => res.status(404).json({ error: "Route not found" }));
   app.use((err, _req, res, _next) => {
     if (err instanceof z.ZodError)
-      return res
-        .status(400)
-        .json({
-          error: "Invalid input",
-          fields: err.issues.map((i) => i.path.join(".")),
-        });
+      return res.status(400).json({
+        error: "Invalid input",
+        fields: err.issues.map((i) => i.path.join(".")),
+      });
     if (err.publicError)
       return res.status(err.status).json({ error: err.publicError });
     if (err.status >= 400 && err.status < 500)

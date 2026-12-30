@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: briefready-api
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: HOST
+        value: 0.0.0.0
+      - key: DB_PATH
+        value: /tmp/briefready.sqlite
+      - key: FRONTEND_ORIGINS
+        sync: false
+      - key: AI_PROVIDER
+        value: adaption
+      - key: ADAPTION_MODEL
+        value: qwen4-35b-a3b
+      - key: ADAPTION_API_KEY
+        sync: false
+      - key: AI_DAILY_LIMIT
+        value: "60"
