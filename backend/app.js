@@ -69,7 +69,10 @@ export function createApp(env = process.env, request = fetch) {
   )
     .split(",")
     .map((s) => s.trim());
-  if (env.TRUST_PROXY === "1") app.set("trust proxy", 1);
+  // Trust only the nearest proxy on Render's public endpoint. Never use
+  // client-supplied addresses farther left in X-Forwarded-For.
+  const proxy = env.TRUST_PROXY ?? (env.RENDER === "true" ? "1" : "0");
+  if (proxy === "1") app.set("trust proxy", 1);
   app.use(helmet(), cors({ origin: origins }), (_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();

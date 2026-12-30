@@ -33,6 +33,39 @@ async function api(t, env = {}, request) {
       : data;
   };
 }
+test("Render limits each forwarded visitor separately and ignores spoofed prefixes", async (t) => {
+  const app = createApp({ DB_PATH: ":memory:", RENDER: "true" });
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(async () => {
+    await new Promise((done) => server.close(done));
+    app.locals.db.close();
+  });
+  const url = "http://127.0.0.1:" + server.address().port + "/api/brief";
+  async function submit(chain) {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "X-Forwarded-For": chain, "Content-Type": "application/json" },
+      body: "{}",
+    });
+    await response.text();
+    return response.status;
+  }
+  // Invalid messages exercise both limiters without calling the AI.
+  for (let i = 1; i <= 20; i++)
+    assert.equal(await submit("192.0.2." + i + ", 203.0.113.1"), 400);
+  assert.equal(await submit("203.0.113.1"), 429);
+  assert.equal(await submit("203.0.113.2"), 400);
+});
+
+test("direct local requests and explicit opt-out keep proxy trust disabled", () => {
+  for (const env of [{}, { RENDER: "true", TRUST_PROXY: "0" }]) {
+    const app = createApp({ DB_PATH: ":memory:", ...env });
+    assert.equal(app.get("trust proxy"), false);
+    app.locals.db.close();
+  }
+});
+
 test("the shared AI quota blocks excess calls and never echoes a provider secret", async (t) => {
   let requests = 0;
   const call = await api(

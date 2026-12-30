@@ -77,7 +77,7 @@ Errors return JSON with error and optional fields. 400 invalid data, 401 missing
 
 ## Render
 
-Use one Node 24 web service with backend as root directory, npm ci --omit=dev as build command, npm start as start command and /health as health path. Bind HOST=0.0.0.0. Configure FRONTEND_ORIGINS as comma-separated exact frontend origins without trailing slashes. Set TRUST_PROXY=1 only for a verified single trusted proxy hop. Attach persistent storage at /var/data and set DB_PATH=/var/data/briefready.sqlite. Ephemeral storage can lose briefs on restart. Use HTTPS. The database stores plaintext project content until deletion.
+Use one Node 24 web service with backend as root directory, npm ci --omit=dev as build command, npm start as start command and /health as health path. Bind HOST=0.0.0.0. Configure FRONTEND_ORIGINS as comma-separated exact frontend origins without trailing slashes. On Render (RENDER=true), the API trusts one proxy hop by default for per-client rate limits. Set TRUST_PROXY=0 to disable proxy trust. Elsewhere it is disabled by default. Set TRUST_PROXY=1 only for a verified single trusted proxy hop. Attach persistent storage at /var/data and set DB_PATH=/var/data/briefready.sqlite. Ephemeral storage can lose briefs on restart. Use HTTPS. The database stores plaintext project content until deletion.
 
 Creation is public. CORS limits browser access only. Rate limits are per process and IP (120 API requests and 20 analyses per minute). Before exposing paid inference, set a provider spending cap and restrict access to the intended users. Keep secrets in service environment settings.
 
