@@ -1,5 +1,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { briefReady } from "../src/services/client.js";
+
+test("retry a rejected analysis once, never replay uncertain writes or quota failures", async (t) => {
+  const responses = [502, 200, 504, 504, 429, 0];
+  const mock = t.mock.method(globalThis, "fetch", async () => {
+    const status = responses.shift();
+    if (!status) throw Error("Disconnected");
+    if (status === 200) return Response.json({ token: "test" });
+    const error = status === 502
+      ? "Analysis failed or returned invalid evidence. Retry or check provider configuration."
+      : "Analysis timed out";
+    return Response.json({ error }, { status });
+  });
+  const api = briefReady();
+  await api.create("Test");
+  assert.equal(mock.mock.callCount(), 2);
+  await assert.rejects(api.reply(1, "Test"), { status: 504 });
+  assert.equal(mock.mock.callCount(), 4);
+  await assert.rejects(api.reply(1, "Test"), { status: 429 });
+  await assert.rejects(api.reply(1, "Test"), /Disconnected/);
+  assert.equal(mock.mock.callCount(), 6);
+});
 import {
   apiOrigin,
   approvalIssue,
@@ -258,6 +280,11 @@ test("link active tasks to unique passive descriptions without guessing", () => 
     ].map(task),
   };
   assert.deepEqual(workspace(b).links, [0, 1, -1]);
+  assert.deepEqual(workspace({
+    ...b,
+    confirmed: [fact("Watchlist beside a price chart")],
+    deliverables: [task("Show a watchlist beside a price chart")],
+  }).links, [0]);
   const competing = [...b.confirmed, fact("Watchlist displayed beside a daily price chart")];
   assert.equal(workspace({ ...b, confirmed: competing }).links[0], -1);
 });

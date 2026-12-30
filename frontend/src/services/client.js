@@ -19,16 +19,31 @@ export function briefReady(base = "http://127.0.0.1:4000", token) {
       });
     return data;
   }
+  async function analyse(path, body) {
+    try {
+      return await call("POST", path, body);
+    } catch (error) {
+      // Only these API responses occur before the database write. Never
+      // replay an ambiguous network failure or a rate-limited request.
+      if (
+        (error.status === 502 &&
+          error.message === "Analysis failed or returned invalid evidence. Retry or check provider configuration.") ||
+        (error.status === 504 && error.message === "Analysis timed out")
+      )
+        return call("POST", path, body);
+      throw error;
+    }
+  }
   return {
     async create(message) {
       if (token) throw Error("Use a new client for a new brief");
-      const data = await call("POST", "", { message });
+      const data = await analyse("", { message });
       token = data.token;
       return data;
     },
     load: () => call("GET"),
     edit: (version, brief) => call("PATCH", "", { version, brief }),
-    reply: (version, message) => call("POST", "/replies", { version, message }),
+    reply: (version, message) => analyse("/replies", { version, message }),
     review: (version, decision, brief) =>
       call("POST", "/review", { version, decision, brief }),
     approve: (version, acknowledgeOpenItems = false) =>

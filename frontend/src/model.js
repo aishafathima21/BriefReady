@@ -180,7 +180,9 @@ function taskWords(text) {
 function inferLink(facts, task) {
   const exact = (f) => f.text === task.text;
   if (facts.some(exact)) return uniqueIndex(facts, exact);
-  const words = taskWords(task.text);
+  // Presentation verbs may be omitted in a requirement phrased as a noun.
+  // Still require a unique match for the complete object and its qualifiers.
+  const words = taskWords(task.text.replace(/^(?:show|display|render)\s+/i, ""));
   if (words.size < 2) return -1;
   return uniqueIndex(facts, (f) => {
     if (
