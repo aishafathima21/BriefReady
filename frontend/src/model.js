@@ -162,7 +162,13 @@ function taskWords(text) {
           ),
       )
       .map((w) =>
-        w.replace(/^practise$/, "practice").replace(/(\w{4,})ing$/, "$1"),
+        w
+          .replace(/^practise$/, "practice")
+          .replace(
+            /^(upload|download|display|track|send|export|import|show|allow|support)s$/,
+            "$1",
+          )
+          .replace(/(\w{4,})ing$/, "$1"),
       ),
   );
 }

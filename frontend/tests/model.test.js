@@ -209,6 +209,27 @@ test("unique grounded task paraphrases survive a proposal and reload", () => {
     [2, 1, 1, 0],
   );
 });
+test("match a CSV upload task to an instructor who uploads the data", () => {
+  const b = {
+    ...brief,
+    confirmed: [
+      fact(
+        "Instructor uploads a CSV file containing stock symbols and sample prices",
+      ),
+      fact(
+        "Watchlist, chart, CSV upload and practice simulator are the entire scope",
+      ),
+    ],
+    deliverables: [
+      task("Enable instructor CSV upload of stock symbols and sample prices"),
+    ],
+  };
+  assert.deepEqual(workspace(b).links, [0]);
+  assert.deepEqual(
+    workspace({ ...b, confirmed: [b.confirmed[1]] }).links,
+    [-1],
+  );
+});
 test("refuse competing or negative evidence", () => {
   const b = {
     ...brief,
