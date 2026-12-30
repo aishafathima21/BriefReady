@@ -300,3 +300,13 @@ export function failure(error) {
       return "Could not confirm the result. Check your connection and the API server.";
   }
 }
+
+// Format only the displayed value. Keep the approved text and source quote intact.
+export function factValue(label, text) {
+  if (label !== "Budget" && label !== "Deadline") return text;
+  const prefix =
+    /^(?:(?:our|the|project)\s+)?(budget|deadline)\b(?:\s+is\b)?(?:\s*[:–—]\s*|\s+-\s+|\s+)/i.exec(text);
+  if (!prefix || prefix[1].toLowerCase() !== label.toLowerCase()) return text;
+  const value = text.slice(prefix[0].length).trim();
+  return value || text;
+}

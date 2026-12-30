@@ -5,6 +5,7 @@ import {
   approvalIssue,
   conflictRemains,
   failure,
+  factValue,
   itemIssue,
   messageIssue,
   pasteIssue,
@@ -18,6 +19,18 @@ import {
 
 const messages = ["Create an app. Budget $100.", "Include search."];
 const fact = (text) => ({ text, quote: text });
+
+test("approved sheet displays each budget and deadline label once", () => {
+  assert.equal(factValue("Budget", "Budget ₹24,000"), "₹24,000");
+  const date = "22 February 2027 at 6 PM IST";
+  assert.equal(factValue("Deadline", "Deadline " + date), date);
+  assert.equal(factValue("Deadline", "The deadline is: " + date), date);
+  assert.equal(factValue("Budget", "Our budget is up to $500"), "up to $500");
+  assert.equal(factValue("Budget", "BUDGET: €700"), "€700");
+  assert.equal(factValue("Budget", "Within budget"), "Within budget");
+  assert.equal(factValue("Deadline", "Deadline"), "Deadline");
+  assert.equal(factValue("Requirement", "Budget ₹500"), "Budget ₹500");
+});
 const task = (text) => ({ text, done: false });
 
 test("copied questions are caught even with changed numbering or quotation marks", () => {

@@ -1,4 +1,5 @@
 import { ArrowRight, Check, MessageSquareQuote } from "lucide-react";
+import { factValue } from "./model.js";
 
 function Evidence({ item, messages }) {
   if (!item?.quote) return null;
@@ -58,15 +59,18 @@ export default function BriefSheet({ brief, messages }) {
         <section>
           <h2>Project details</h2>
           <dl className="briefFacts">
-            {facts.map((item, i) => (
-              <div key={i}>
-                <dt>{category(item.text)}</dt>
-                <dd>
-                  {item.text}
-                  <Evidence item={item} messages={messages} />
-                </dd>
-              </div>
-            ))}
+            {facts.map((item, i) => {
+              const label = category(item.text);
+              return (
+                <div key={i}>
+                  <dt>{label}</dt>
+                  <dd>
+                    {factValue(label, item.text)}
+                    <Evidence item={item} messages={messages} />
+                  </dd>
+                </div>
+              );
+            })}
           </dl>
         </section>
       )}
